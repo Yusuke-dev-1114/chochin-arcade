@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>忘年会ゲーム</title>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--red:light-dark(#a3162b,#7d1020);--bg:light-dark(#fff8ef,#1c0f10);--ink:light-dark(#2a1215,#fbeee6);--card:light-dark(#fff,#2b1719);--gold:#f2c14e;--line:light-dark(#ecd9cc,#47292c);--mute:light-dark(#7a5a5d,#c9aeaf)}*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}button,input,select{font:inherit;font-size:17px}button{font-weight:700;min-height:52px;border-radius:16px;border:0;padding:12px 18px;cursor:pointer;background:var(--red);color:#fff;width:100%}button.sub{background:transparent;color:var(--ink);border:2px solid var(--line)}button.gold{background:var(--gold);color:#2a1215}button:disabled{opacity:.45}input,select{width:100%;min-height:52px;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink);padding:10px 14px}header{background:var(--red);color:#fff;padding:20px 0 22px}header h1{margin:0;font-size:clamp(30px,8vw,40px);line-height:1.1;font-weight:900}header p{margin:6px 0 0;opacity:.9;font-size:15px}.wrap{max-width:560px;margin:0 auto;padding:0 18px}main{padding:18px 0 48px}.box{background:var(--card);border:2px solid var(--line);border-radius:22px;padding:20px;margin-bottom:16px}h2{font-size:22px;margin:0 0 10px;line-height:1.25}.help{color:var(--mute);font-size:15px;margin:0 0 14px}.stack{display:grid;gap:10px}.pl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.pl:last-child{border-bottom:0}.pl small{display:block;color:var(--mute);font-size:13px}.pl .w{font-size:22px;font-weight:900;overflow-wrap:anywhere}.pl button{width:auto;min-height:44px;font-size:15px;padding:6px 14px}.pl.out .w{text-decoration:line-through;color:var(--mute)}.tag{display:inline-block;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700;background:var(--gold);color:#2a1215}.tag.red{background:var(--red);color:#fff}.big{font-size:clamp(80px,30vw,150px);font-weight:900;text-align:center;line-height:1;margin:20px 0}.timer{font-size:clamp(48px,16vw,72px);font-weight:900;text-align:center;font-variant-numeric:tabular-nums;line-height:1}.code{font-size:40px;font-weight:900;letter-spacing:.1em;text-align:center}#qr{display:grid;place-items:center;padding:12px;background:#fff;border-radius:16px;width:max-content;margin:8px auto}.err{color:#d33;font-weight:700}#net{font-size:13px;opacity:.85}[hidden]{display:none!important}.word{font-size:clamp(34px,11vw,52px);font-weight:900;line-height:1.2;margin:8px 0;overflow-wrap:anywhere}.seg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.seg button{padding:8px 0;font-size:15px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips button{width:auto;min-height:40px;font-size:14px;padding:6px 12px}.num{font-size:26px;font-weight:900;font-variant-numeric:tabular-nums}.num.bad{color:#d33}h1,h2,.big,.timer,.word,.code,button,.tag,#sub{font-family:"DotGothic16","Hiragino Maru Gothic ProN",monospace;letter-spacing:.02em}.box{border-radius:6px;border-width:3px;box-shadow:5px 5px 0 var(--line)}button{border-radius:6px;box-shadow:0 4px 0 rgba(0,0,0,.28)}button:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.28)}button:disabled{box-shadow:none}input{border-radius:6px;border-width:3px}.tag{border-radius:3px}header{box-shadow:0 6px 0 #5e0c19}header h1{display:flex;align-items:center;gap:10px}.ico{vertical-align:-4px;image-rendering:pixelated;flex:none}.gi{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:start}.gi .ico{margin-top:4px}.box[style*=center] .ico{display:block;margin:0 auto 6px}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>忘年会ゲーム</h1><p id="sub">自分のスマホで参加。登録なし・罰ゲームなし。</p><p id="net">接続中…</p></div></header>
+<main class="wrap" id="app"><div class="box"><p>読み込み中…</p></div></main>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script>
+{
+const BASE_URL = location.origin+location.pathname;
+const PREFIX = 'bonenkai-party-v2/';
+const $ = id => document.getElementById(id);
+const app = $('app'), net = $('net');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let pid = store.get('pt_pid'); if(!pid){pid = Math.random().toString(36).slice(2,10); store.set('pt_pid',pid)}
+let code = (location.hash.match(/r(\d{4})/)||[])[1] || '';
+let S, tick = 0, draft = {target:'', word:''}, ready = false, lastKey = '';
+const blank = () => ({meta:null,p:{},ng:{},out:{},vote:{},put:{}});
+S = blank();
+const GAMES = {ng:'NGワードゲーム', wolf:'ワードウルフ', ito:'価値観合わせ'};
+const topics=['今年いちばんおいしかったもの','年末年始の予定','最近ハマっていること','冬といえば？','来年やってみたいこと','好きな鍋の種類','いつか行ってみたい場所','今年のベスト買い物'];
+const pairs=[['年越しそば','年明けうどん'],['こたつ','ホットカーペット'],['温泉','銭湯'],['みかん','りんご'],['忘年会','新年会'],['大掃除','引っ越し'],['初詣','お花見'],['おでん','すき焼き'],['カラオケ','ボウリング'],['雪だるま','かまくら'],['年賀状','クリスマスカード'],['お餅','お団子'],['焼き芋','焼き栗'],['マフラー','手袋'],['遊園地','動物園'],['コンビニ','スーパー'],['ラーメン','うどん'],['新幹線','飛行機'],['ケーキ','和菓子'],['花火','お祭り'],['映画館','美術館'],['ハンバーグ','唐揚げ'],['コーヒー','紅茶'],['キャンプ','バーベキュー']];
+const themes=['コンビニで買えるうれしいもの','強い動物','遅刻の言い訳の説得力','冬にうれしいもの','もらってうれしいプレゼント','テンションが上がる食べ物','人気の観光地','怖いもの','便利な家電','大人になってわかるありがたさ','言われてうれしい言葉','ボーナスで買いたいもの','重いもの','かっこいい職業','年末にやりたいこと'];
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const PAL={d:'#2a1f2d',g:'#9aa0ad',w:'#fff',k:'#111',r:'#d8323c',y:'#f2c14e',s:'#f3c9a0',b:'#4a7bd0'};
+const SP={wolf:['..d......d..','.dgd....dgd.','.dggd..dggd.','dggggddggggd','dgkwggggwkgd','dggggggggggd','.dggwwwwggd.','..dgwkkwgd..','...dwwwwd...','....dddd....'],ng:['.dddddddddd.','dwwwwwwwwwwd','dwrrwwwwrrwd','dwwrrwwrrwwd','dwwwrrrrwwwd','dwwwrrrrwwwd','dwwrrwwrrwwd','dwrrwwwwrrwd','.dddwwddddd.','...dwd......','...dd.......'],ito:['..........','.......bb.','.......bb.','....yy.bb.','....yy.bb.','.rr.yy.bb.','.rr.yy.bb.','.rr.yy.bb.','dddddddddd'],crown:['y..y..y','yy.y.yy','yyyyyyy','yryyyry','yyyyyyy'],star:['....y....','....y....','...yyy...','yyyyyyyyy','.yyyyyyy.','..yyyyy..','..yy.yy..','.yy...yy.','.y.....y.'],lantern:['...dd...','..dddd..','.rrrrrr.','rrrrrrrr','rryyyyrr','rrrrrrrr','rryyyyrr','rrrrrrrr','.rrrrrr.','..dddd..','...yy...','..y..y..'],man:['..ddd..','.dsssd.','.dsssd.','..ddd..','.dbbbd.','dbbbbbd','dbbbbbd','ddddddd']};
+const ico=(n,s=32)=>{const m=SP[n],h=m.length,w=m[0].length,q=Math.max(w,h);let r='';m.forEach((row,y)=>[...row].forEach((c,x)=>{if(c!=='.')r+=`<rect x="${x}" y="${y}" width="1.05" height="1.05" fill="${PAL[c]}"/>`}));return `<svg class="ico" width="${Math.round(s*w/q)}" height="${Math.round(s*h/q)}" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`};
+document.querySelector('header h1').insertAdjacentHTML('afterbegin',ico('lantern',36));
+const client = mqtt.connect('wss://broker.hivemq.com:8884/mqtt', {clientId:'bnk_'+pid+'_'+Math.random().toString(36).slice(2,6), clean:true, reconnectPeriod:2000, connectTimeout:10000});
+client.on('connect', ()=>{net.textContent='接続OK'; if(code) sub(code); else home();});
+client.on('reconnect', ()=>net.textContent='再接続中…');
+client.on('offline', ()=>net.textContent='オフライン（電波を確認してね）');
+client.on('error', ()=>net.textContent='接続エラー');
+client.on('message', (topic, buf)=>{
+const pre=PREFIX+code+'/'; if(!topic.startsWith(pre)) return;
+let v=null; try{ v = buf.length ? JSON.parse(buf.toString()) : null }catch(e){ return }
+const [kind,id] = topic.slice(pre.length).split('/');
+if(kind==='meta') S.meta=v; else if(S[kind]&&id){ if(v===null) delete S[kind][id]; else S[kind][id]=v }
+clearTimeout(rt); rt=setTimeout(render,60);
+});
+let rt=0;
+const pub = (k,v)=>client.publish(PREFIX+code+'/'+k, v===null?'':JSON.stringify(v), {retain:true, qos:1});
+const setMeta = patch => pub('meta', {...S.meta, ...patch});
+function sub(c){
+code=c; S=blank(); ready=false;
+try{history.replaceState(null,'','#r'+c)}catch(e){}
+client.subscribe(PREFIX+c+'/#',{qos:1});
+app.innerHTML='<div class="box"><p>部屋を探しています…</p></div>';
+setTimeout(()=>{ready=true; render()}, 1500);
+}
+function home(){
+code=''; $('sub').textContent='自分のスマホで参加。登録なし・罰ゲームなし。';
+app.innerHTML=`<div class="box"><h2>部屋に入る</h2><p class="help">幹事さんの画面の4ケタの番号を入れてください。QRコードやLINEのURLから開いた場合は自動で入れます。</p>
+<div class="stack"><input id="c" inputmode="numeric" maxlength="4" placeholder="例：1234" aria-label="部屋番号"><button id="join">入る</button></div></div>
+<div class="box"><h2>幹事さんはこちら</h2><p class="help">部屋を作ると番号とQRコードが出ます。幹事さんも一緒に遊べます。</p><button class="gold" id="make">部屋を作る</button></div>
+<div class="box"><h2>遊べるゲーム</h2>
+<div class="gi">${ico('ng',40)}<p><b>NGワードゲーム</b><br><span class="help">相手にNGワードを設定。自分のワードだけ見えないまま会話して、うっかり言ったらアウト。</span></p></div>
+<div class="gi">${ico('wolf',40)}<p><b>ワードウルフ</b><br><span class="help">1人だけ違うお題が配られる。話し合ってウルフを探し、全員のスマホで投票。</span></p></div>
+<div class="gi">${ico('ito',40)}<p style="margin:0"><b>価値観合わせ</b><br><span class="help">1〜100の数字が配られる。お題に沿ったたとえ話だけで、小さい順に出していく協力ゲーム。</span></p></div></div>`;
+$('join').onclick=()=>{const v=$('c').value.replace(/\D/g,'');if(v.length===4)sub(v)};
+$('make').onclick=()=>{const c=String(Math.floor(1000+Math.random()*9000));sub(c);setTimeout(()=>{if(!S.meta)pub('meta',{host:pid,phase:'lobby',game:'ng',mins:5,round:1,created:Date.now()})},1600)};
+}
+const players=()=>Object.entries(S.p).map(([id,p])=>({id,...p})).sort((a,b)=>a.joined-b.joined);
+const isHost=()=>S.meta && S.meta.host===pid;
+const nameOf=id=>(S.p[id]&&S.p[id].name)||'？';
+const round=()=>S.meta?S.meta.round:0;
+const cur=kind=>{const o={};for(const[k,v]of Object.entries(S[kind]))if(v&&v.round===round())o[k]=v;return o};
+const isOut=id=>!!(cur('out')[id]&&cur('out')[id].out);
+function view(){
+const m=S.meta, t=Date.now();
+if(m.phase==='go'){ if(t<m.startAt) return 'countdown'; if(t<m.endAt) return m.game==='ng'?'ngPlay':'wolfTalk'; return m.game==='ng'?'ngResult':'wolfVote' }
+if(m.phase==='ito'){ const ps=players(),P=cur('put'); return ps.length&&ps.every(p=>P[p.id])?'itoResult':'itoPlay' }
+return {lobby:'lobby',input:'ngInput',wres:'wolfResult',itores:'itoResult'}[m.phase]||'lobby';
+}
+function render(){
+if(!code) return;
+if(!S.meta){ if(ready){app.innerHTML=`<div class="box"><h2>部屋が見つかりません</h2><p class="help">番号を確認するか、幹事さんに聞いてください。</p><button id="b">トップへ</button></div>`;$('b').onclick=()=>{client.unsubscribe(PREFIX+code+'/#');home()}} return }
+$('sub').textContent='部屋 '+code+(isHost()?'（あなたが幹事）':'')+(S.meta.phase!=='lobby'?'｜'+GAMES[S.meta.game]:'');
+const v=view();
+const key=v+'|'+round()+'|'+!!S.p[pid]+'|'+!!Object.values(cur('ng')).find(x=>x.by===pid);
+const ae=document.activeElement; if(ae && (ae.tagName==='INPUT'||ae.tagName==='SELECT') && app.contains(ae) && lastKey===key){ const el=$('status'); if(el) el.innerHTML=statusList(); return }
+lastKey=key; clearInterval(tick);
+if(!S.p[pid]){joinForm();return}
+V[v]();
+}
+function joinForm(){
+app.innerHTML=`<div class="box"><h2>呼び名を入れてください</h2><p class="help">ニックネームでOK。本名でなくて大丈夫です。</p>
+<div class="stack"><input id="nm" maxlength="12" placeholder="例：たなか" aria-label="呼び名"><button id="go">参加する</button></div></div>`;
+$('go').onclick=()=>{const n=$('nm').value.trim().slice(0,12);if(!n)return;$('nm').blur();pub('p/'+pid,{name:n,joined:Date.now()})};
+}
+function hostAfter(){
+if(!isHost()) return '<div class="box"><p style="margin:0">幹事さんが次のゲームを選ぶまで待ってね。</p></div>';
+return '<div class="box stack"><button id="again">もう一回（同じゲーム）</button><button class="sub" id="tolobby">ゲームを選びなおす</button><button class="sub" id="close">部屋を閉じる（データ削除）</button></div>';
+}
+function bindAfter(){ if(!isHost())return; $('again').onclick=()=>startGame(S.meta.game); $('tolobby').onclick=()=>setMeta({phase:'lobby'}); $('close').onclick=closeRoom }
+function closeRoom(){
+for(const k of ['p','ng','out','vote','put']) Object.keys(S[k]).forEach(id=>pub(k+'/'+id,null));
+pub('meta',null);
+setTimeout(()=>{client.unsubscribe(PREFIX+code+'/#');try{history.replaceState(null,'',location.pathname)}catch(e){}home()},500);
+}
+function link(){return BASE_URL+'#r'+code}
+function startGame(g){
+const ps=players(), r=round()+1, st=Date.now()+5000, mins=S.meta.mins;
+if(g==='ng') setMeta({game:g,phase:'input',round:r});
+if(g==='wolf'){ const pr=shuffle(pick(pairs)); setMeta({game:g,phase:'go',round:r,startAt:st,endAt:st+mins*60000,wolf:{w:pr,id:pick(ps).id}}) }
+if(g==='ito'){ const nums=shuffle(Array.from({length:100},(_,i)=>i+1)), o={}; ps.forEach((p,i)=>o[p.id]=nums[i]);
+const th=($('theme')&&$('theme').value.trim())||S.meta.theme||pick(themes);
+setMeta({game:g,phase:'ito',round:r,ito:{theme:th,nums:o},theme:''}) }
+}
+function cdView(sub){
+app.innerHTML=`<div class="box"><h2 style="text-align:center">まもなくスタート</h2><div class="big" id="n">5</div><p class="help" style="text-align:center">${sub}</p></div>`;
+const f=()=>{const left=Math.ceil((S.meta.startAt-Date.now())/1000);if(left<=0){clearInterval(tick);render();return}$('n').textContent=left};
+f();tick=setInterval(f,200);
+}
+function timer(endAt){const f=()=>{const l=Math.max(0,Math.ceil((endAt-Date.now())/1000));const t=$('t');if(t)t.textContent=Math.floor(l/60)+':'+String(l%60).padStart(2,'0');if(l<=0){clearInterval(tick);render()}};f();tick=setInterval(f,500)}
+function statusList(){const ps=players(),N=cur('ng');return `<h2>NGワード設定ずみ ${ps.filter(p=>N[p.id]).length}/${ps.length}人</h2>`+ps.map(p=>`<div class="pl"><span>${esc(p.name)}</span><span>${N[p.id]?'<span class="tag">OK</span>':'<small>まだ</small>'}</span></div>`).join('')}
+const V = {
+lobby(){
+const ps=players(), g=S.meta.game||'ng';
+let h='';
+if(isHost()) h+=`<div class="box"><h2>みんなに参加してもらう</h2><p class="help">LINEにURLを貼るかQRコードを読んでもらえば、この部屋に直接入れます。</p><div id="qr"></div><div class="code">${esc(code)}</div><p class="help" style="text-align:center;word-break:break-all">${esc(link())}</p><button class="sub" id="cp">URLをコピー</button></div>`;
+h+=`<div class="box"><h2>参加者 ${ps.length}人</h2>${ps.map(p=>`<div class="pl"><span>${ico('man',18)} ${esc(p.name)}${p.id===pid?' <span class="tag">あなた</span>':''}${p.id===S.meta.host?' <span class="tag red">'+ico('crown',14)+' 幹事</span>':''}</span><span></span></div>`).join('')}</div>`;
+if(isHost()){
+h+=`<div class="box"><h2>ゲームを選ぶ</h2><div class="stack">${Object.entries(GAMES).map(([k,n])=>`<button class="${g===k?'gold':'sub'}" data-g="${k}">${ico(k,26)} ${n}</button>`).join('')}</div>`;
+if(g!=='ito') h+=`<p class="help" style="margin:14px 0 6px">${g==='ng'?'おしゃべり':'話し合い'}時間</p><div class="seg">${[2,3,5,7,10].map(m=>`<button class="${S.meta.mins==m?'gold':'sub'}" data-m="${m}">${m}分</button>`).join('')}</div>`;
+else h+=`<p class="help" style="margin:14px 0 6px">お題（空欄ならおまかせ）</p><input id="theme" maxlength="30" placeholder="例：強い動物" value="${esc(S.meta.theme||'')}"><div class="chips">${shuffle(themes).slice(0,4).map(t=>`<button class="sub" data-th="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
+h+=`<div class="stack" style="margin-top:14px"><button id="st" ${ps.length<3?'disabled':''}>${GAMES[g]}をはじめる</button>${ps.length<3?'<p class="help">3人以上で始められます</p>':''}<button class="sub" id="close">部屋を閉じる（データ削除）</button></div></div>`;
+} else h+=`<div class="box"><p style="margin:0">幹事さんがゲームを始めるまで待っていてね。<br>次のゲーム：<b>${GAMES[g]}</b></p></div>`;
+app.innerHTML=h;
+if(!isHost()) return;
+const el=$('qr'); if(el&&window.QRCode) new QRCode(el,{text:link(),width:200,height:200});
+$('cp').onclick=async()=>{try{await navigator.clipboard.writeText(link());$('cp').textContent='コピーしました'}catch(e){$('cp').textContent='長押しでURLを選んでコピーしてね'}};
+app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>setMeta({game:b.dataset.g}));
+app.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>setMeta({mins:+b.dataset.m}));
+app.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{$('theme').value=b.dataset.th});
+if($('theme')) $('theme').onchange=e=>setMeta({theme:e.target.value.trim()});
+$('st').onclick=()=>startGame(g);
+$('close').onclick=closeRoom;
+},
+/* NGワード */
+ngInput(){
+const ps=players(), N=cur('ng');
+const mine=Object.entries(N).find(([t,v])=>v.by===pid);
+const done=ps.filter(p=>N[p.id]).length;
+let h='';
+if(mine) h+=`<div class="box"><h2>入力しました</h2><p><b>${esc(nameOf(mine[0]))}</b> さんのNGワード：<b>「${esc(mine[1].word)}」</b></p><button class="sub" id="redo">入力しなおす</button></div>`;
+else{
+const opts=ps.filter(p=>p.id!==pid).map(p=>`<button type="button" class="${draft.target===p.id?'gold':'sub'}" data-t="${esc(p.id)}"${N[p.id]?' disabled':''}>${esc(p.name)}${N[p.id]?'（決定ずみ）':''}</button>`).join('');
+h+=`<div class="box"><h2>${ico('ng',26)} NGワードを決めよう</h2><p class="help">相手（例：自分の左の人）にこっそりNGワードを設定。人をからかう言葉はやめておきましょう。</p>
+<div class="stack"><p style="margin:0;font-weight:700">① 相手をタップ</p><div class="stack">${opts}</div><p style="margin:0;font-weight:700">② NGワードを入力</p>
+<input id="wd" maxlength="15" placeholder="例：なるほど" value="${esc(draft.word)}" aria-label="NGワード"><button id="ok">決定</button><p class="help" id="msg">迷ったら：すごい／たしかに／今年／めっちゃ／本当</p></div></div>`;
+}
+h+=`<div class="box" id="status">${statusList()}</div>`;
+if(isHost()) h+=`<div class="box"><button class="gold" id="cd">カウントダウン開始${done<ps.length?'（未設定の人がいます）':''}</button></div>`;
+app.innerHTML=h;
+if(mine) $('redo').onclick=()=>{draft={target:mine[0],word:mine[1].word};pub('ng/'+mine[0],null)};
+else{
+const wd=$('wd'); wd.oninput=()=>draft.word=wd.value;
+app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{draft.target=b.dataset.t;app.querySelectorAll('[data-t]').forEach(x=>x.className=x.dataset.t===draft.target?'gold':'sub')});
+$('ok').onclick=()=>{const t=draft.target,w=wd.value.trim().slice(0,15);
+if(!t){$('msg').textContent='先に相手をタップしてね';return} if(!w){$('msg').textContent='NGワードを入力してね';return}
+const c=cur('ng')[t]; if(c&&c.by!==pid){$('msg').textContent='その人はほかの人が先に決めました。別の人を選んでね';return}
+wd.blur(); pub('ng/'+t,{word:w,by:pid,round:round()}); draft={target:'',word:''}};
+}
+if(isHost()) $('cd').onclick=()=>{const st=Date.now()+5000;setMeta({phase:'go',startAt:st,endAt:st+S.meta.mins*60000})};
+},
+countdown(){ cdView(S.meta.game==='ng'?'自分のNGワードは表示されません':'自分のお題だけが表示されます') },
+ngPlay(){
+const ps=players(),N=cur('ng');
+app.innerHTML=`<div class="box"><div class="timer" id="t">-:--</div><p class="help" style="text-align:center;margin:8px 0 0">自由におしゃべり。誰かがNGワードを言ったら「アウト」をタップ。</p></div>
+<div class="box"><h2>${ico('ng',26)} みんなのNGワード</h2>${ps.map(p=>{const o=isOut(p.id);
+if(p.id===pid) return `<div class="pl${o?' out':''}"><span><small>あなた</small><span class="w">？？？</span></span><span>${o?'<span class="tag red">アウト</span>':''}</span></div>`;
+return `<div class="pl${o?' out':''}"><span><small>${esc(p.name)}</small><span class="w">${esc(N[p.id]?N[p.id].word:'（なし）')}</span></span><button class="${o?'sub':''}" data-o="${esc(p.id)}">${o?'取り消し':'アウト'}</button></div>`}).join('')}</div>
+<div class="box"><button class="sub" id="tp">話題がほしいとき</button><p class="help" id="tpx" style="margin:10px 0 0"></p></div>
+${isHost()?'<div class="box"><button class="gold" id="end">ここで終了して結果へ</button></div>':''}`;
+app.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{const id=b.dataset.o;pub('out/'+id,{out:!isOut(id),round:round()})});
+$('tp').onclick=()=>$('tpx').textContent='話題：'+pick(topics);
+if(isHost()) $('end').onclick=()=>setMeta({endAt:Date.now()-1});
+timer(S.meta.endAt);
+},
+ngResult(){
+const ps=players(),N=cur('ng'),out=ps.filter(p=>isOut(p.id)).length;
+app.innerHTML=`<div class="box"><h2>${ico('ng',26)} 結果</h2><p>セーフ ${ps.length-out}人／アウト ${out}人</p>${ps.map(p=>{const v=N[p.id],o=isOut(p.id);
+return `<div class="pl${o?' out':''}"><span><small>${esc(p.name)}${p.id===pid?'（あなた）':''}${v?'　出題：'+esc(nameOf(v.by)):''}</small><span class="w">${esc(v?v.word:'（なし）')}</span></span><span class="tag${o?' red':''}">${o?'アウト':'セーフ'}</span></div>`}).join('')}</div>`+hostAfter();
+bindAfter();
+},
+/* ワードウルフ */
+wolfTalk(){
+const W=S.meta.wolf, my=W.id===pid?W.w[1]:W.w[0];
+app.innerHTML=`<div class="box" style="text-align:center">${ico('wolf',60)}<p class="help" style="margin:0">あなたのお題</p><div class="word">${esc(my)}</div><p class="help" style="margin:0">1人だけ違うお題の「ウルフ」がいます。自分がウルフかもしれません。</p></div>
+<div class="box"><div class="timer" id="t">-:--</div><p class="help" style="text-align:center;margin:8px 0 0">お題について話して、ウルフを探そう。時間が来たら投票です。</p></div>
+${isHost()?'<div class="box"><button class="gold" id="end">話し合いを終えて投票へ</button></div>':''}`;
+if(isHost()) $('end').onclick=()=>setMeta({endAt:Date.now()-1});
+timer(S.meta.endAt);
+},
+wolfVote(){
+const ps=players(), Vt=cur('vote'), mine=Vt[pid], n=ps.filter(p=>Vt[p.id]).length;
+app.innerHTML=`<div class="box"><h2>ウルフだと思う人に投票</h2><p class="help">${mine?'投票しました。変更もできます。':'1人選んでタップ。'}</p><div class="stack">${ps.filter(p=>p.id!==pid).map(p=>`<button class="${mine&&mine.to===p.id?'gold':'sub'}" data-v="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div></div>
+<div class="box"><h2>投票ずみ ${n}/${ps.length}人</h2>${ps.map(p=>`<div class="pl"><span>${esc(p.name)}</span><span>${Vt[p.id]?'<span class="tag">OK</span>':'<small>まだ</small>'}</span></div>`).join('')}</div>
+${isHost()?`<div class="box"><button class="gold" id="rev">結果を発表${n<ps.length?'（未投票の人がいます）':''}</button></div>`:''}`;
+app.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>pub('vote/'+pid,{to:b.dataset.v,round:round()}));
+if(isHost()) $('rev').onclick=()=>setMeta({phase:'wres'});
+},
+wolfResult(){
+const ps=players(), Vt=cur('vote'), W=S.meta.wolf, cnt={};
+Object.values(Vt).forEach(v=>cnt[v.to]=(cnt[v.to]||0)+1);
+const max=Math.max(0,...Object.values(cnt)), top=Object.keys(cnt).filter(k=>cnt[k]===max);
+const caught=max>0&&top.length===1&&top[0]===W.id;
+app.innerHTML=`<div class="box" style="text-align:center">${ico('wolf',60)}<p class="help" style="margin:0">ウルフは</p><div class="word">${esc(nameOf(W.id))}</div><h2>${caught?'みんなの勝ち！ウルフを見つけた':'ウルフの勝ち！逃げきった'}</h2>
+<p style="margin:0">みんなのお題「${esc(W.w[0])}」／ウルフのお題「${esc(W.w[1])}」</p></div>
+<div class="box"><h2>投票結果</h2>${ps.slice().sort((a,b)=>(cnt[b.id]||0)-(cnt[a.id]||0)).map(p=>`<div class="pl"><span>${esc(p.name)}${p.id===W.id?' <span class="tag red">ウルフ</span>':''}<small>${ps.filter(q=>Vt[q.id]&&Vt[q.id].to===p.id).map(q=>esc(q.name)).join('、')||'　'}</small></span><span class="w">${cnt[p.id]||0}票</span></div>`).join('')}</div>`+hostAfter();
+bindAfter();
+},
+/* 価値観合わせ */
+itoPlay(){
+const ps=players(), I=S.meta.ito, P=cur('put'), my=I.nums[pid];
+const order=ps.filter(p=>P[p.id]).sort((a,b)=>P[a.id].at-P[b.id].at);
+const left=ps.filter(p=>!P[p.id]);
+app.innerHTML=`<div class="box" style="text-align:center">${ico('ito',52)}<p class="help" style="margin:0">お題</p><h2 style="font-size:26px">${esc(I.theme)}</h2>
+<p class="help" style="margin:10px 0 0">あなたの数字（1〜100）</p><div class="word">${my??'？'}</div>
+<p class="help" style="margin:0">数字は言わずに、お題に沿ったたとえで大きさを伝えよう。（例：「強い動物」なら「ネコくらい」）</p></div>
+<div class="box"><h2>出した順（小さい順のつもり）</h2>${order.length?order.map((p,i)=>`<div class="pl"><span><b>${i+1}番目</b>　${esc(p.name)}</span><span>${p.id===pid?'<span class="tag">あなた</span>':''}</span></div>`).join(''):'<p class="help" style="margin:0">まだ誰も出していません</p>'}
+<p class="help" style="margin:10px 0 0">まだの人：${left.map(p=>esc(p.name)).join('、')||'なし'}</p></div>
+<div class="box stack">${P[pid]?'<button class="sub" id="undo">出すのを取り消す</button>':'<button class="gold" id="put">次は自分！数字を出す</button>'}<p class="help" style="margin:0">自分が残りの中でいちばん小さいと思ったら押してね。</p></div>
+${isHost()?'<div class="box"><button class="sub" id="fin">ここで答え合わせ</button></div>':''}`;
+if($('put')) $('put').onclick=()=>pub('put/'+pid,{at:Date.now(),round:round()});
+if($('undo')) $('undo').onclick=()=>pub('put/'+pid,null);
+if(isHost()) $('fin').onclick=()=>setMeta({phase:'itores'});
+},
+itoResult(){
+const ps=players(), I=S.meta.ito, P=cur('put');
+const order=ps.filter(p=>P[p.id]).sort((a,b)=>P[a.id].at-P[b.id].at), rest=ps.filter(p=>!P[p.id]);
+let ok=true,prev=0; const rows=order.map((p,i)=>{const n=I.nums[p.id],good=n>prev;if(!good)ok=false;prev=Math.max(prev,n);
+return `<div class="pl${good?'':' out'}"><span><small>${i+1}番目</small><span class="w">${esc(p.name)}</span></span><span class="num${good?'':' bad'}">${n}</span></div>`}).join('');
+const all=rest.length===0;
+app.innerHTML=`<div class="box" style="text-align:center"><p class="help" style="margin:0">お題：${esc(I.theme)}</p>${all&&ok?ico('star',56):''}<div class="word">${all&&ok?'大成功！':ok?'ここまで成功':'おしい！'}</div><p class="help" style="margin:0">${all&&ok?'全員、小さい順にそろいました':'順番が入れかわったところに印がついています'}</p></div>
+<div class="box"><h2>答え合わせ</h2>${rows}${rest.map(p=>`<div class="pl"><span><small>未提出</small><span class="w">${esc(p.name)}</span></span><span class="num">${I.nums[p.id]??'-'}</span></div>`).join('')}</div>`+hostAfter();
+bindAfter();
+}
+};
+}
+</script>
+</body>
+</html>
